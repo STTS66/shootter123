@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Неоновая Арена: Дуэль</title>
+    <!-- Tailwind CSS для стильного киберпанк-интерфейса -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS для P2P мультиплеера прямо в браузере без выделенного сервера -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Шрифт Orbitron и Inter для футуристичного вида -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #05070e;
+            color: #e2e8f0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-cyber {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .neon-cyan {
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.8), 0 0 20px rgba(0, 243, 255, 0.4);
+        }
+        .neon-pink {
+            text-shadow: 0 0 10px rgba(255, 0, 85, 0.8), 0 0 20px rgba(255, 0, 85, 0.4);
+        }
+        .neon-box-cyan {
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.25), inset 0 0 10px rgba(0, 243, 255, 0.1);
+            border: 1px solid rgba(0, 243, 255, 0.5);
+        }
+        .neon-box-pink {
+            box-shadow: 0 0 15px rgba(255, 0, 85, 0.25), inset 0 0 10px rgba(255, 0, 85, 0.1);
+            border: 1px solid rgba(255, 0, 85, 0.5);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+        /* Анимация сканирующих линий на фоне меню */
+        .scanlines {
+            background: linear-gradient(
+                to bottom,
+                rgba(255,255,255,0),
+                rgba(255,255,255,0) 50%,
+                rgba(0,0,0,0.25) 50%,
+                rgba(0,0,0,0.25)
+            );
+            background-size: 100% 4px;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative flex items-center justify-center">
+
+    <!-- Игровой холст (Canvas) -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Верхний HUD (Счёт, статус сети, кнопка звука и выход) -->
+    <div id="hud" class="hidden absolute top-0 left-0 w-full p-3 sm:p-5 flex justify-between items-start pointer-events-none z-10">
+        <!-- Игрок 1 (Cyan) -->
+        <div class="flex flex-col items-start bg-slate-950/80 backdrop-blur-md px-4 py-2 rounded-xl neon-box-cyan">
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-cyan-400 animate-pulse"></span>
+                <span id="p1Label" class="font-cyber text-xs sm:text-sm text-cyan-300 tracking-wider">ИГРОК 1 (ВЫ)</span>
+            </div>
+            <div class="w-32 sm:w-44 h-2.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                <div id="p1HpBar" class="h-full bg-gradient-to-r from-cyan-500 to-cyan-300 transition-all duration-100" style="width: 100%"></div>
+            </div>
+            <div class="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                <span>РЫВОК:</span>
+                <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="p1DashBar" class="h-full bg-amber-400" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Центральное табло счёта и статуса соединения -->
+        <div class="flex flex-col items-center">
+            <div class="bg-slate-950/90 backdrop-blur-md px-5 py-2 rounded-2xl border border-slate-700/80 shadow-2xl flex items-center gap-4 sm:gap-6">
+                <span id="p1Score" class="font-cyber text-2xl sm:text-4xl font-black text-cyan-400 neon-cyan">0</span>
+                <div class="flex flex-col items-center">
+                    <span class="text-[10px] uppercase tracking-widest text-slate-400">ДО 5 ПОБЕД</span>
+                    <span class="font-cyber text-xs text-slate-500">VS</span>
+                </div>
+                <span id="p2Score" class="font-cyber text-2xl sm:text-4xl font-black text-rose-500 neon-pink">0</span>
+            </div>
+            <!-- Индикатор пинга / режима -->
+            <div id="netBadge" class="mt-1.5 px-3 py-0.5 rounded-full bg-slate-900/90 border border-slate-700 text-[11px] text-emerald-400 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span id="netStatusText">Онлайн • 12 мс</span>
+            </div>
+        </div>
+
+        <!-- Игрок 2 (Pink) + Кнопки управления HUD -->
+        <div class="flex flex-col items-end gap-2">
+            <div class="flex flex-col items-end bg-slate-950/80 backdrop-blur-md px-4 py-2 rounded-xl neon-box-pink">
+                <div class="flex items-center gap-2">
+                    <span id="p2Label" class="font-cyber text-xs sm:text-sm text-rose-300 tracking-wider">СОПЕРНИК</span>
+                    <span class="w-3 h-3 rounded-full bg-rose-500 animate-pulse"></span>
+                </div>
+                <div class="w-32 sm:w-44 h-2.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                    <div id="p2HpBar" class="h-full bg-gradient-to-l from-rose-500 to-pink-400 transition-all duration-100 ml-auto" style="width: 100%"></div>
+                </div>
+                <div class="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                    <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="p2DashBar" class="h-full bg-amber-400 ml-auto" style="width: 100%"></div>
+                    </div>
+                    <span>:РЫВОК</span>
+                </div>
+            </div>
+
+            <!-- Кнопки звука и выхода в меню -->
+            <div class="flex gap-2 pointer-events-auto">
+                <button id="muteBtn" title="Звук" class="p-2 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-cyan-400 text-slate-300 transition">
+                    🔊
+                </button>
+                <button id="exitBtn" title="Выйти в меню" class="px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-rose-500 text-xs text-slate-300 transition">
+                    Меню
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Баннер объявления раунда / победы -->
+    <div id="announcementBanner" class="hidden absolute inset-0 pointer-events-none flex flex-col items-center justify-center z-20">
+        <div class="bg-slate-950/85 backdrop-blur-md px-8 py-6 rounded-3xl border border-slate-700/80 text-center shadow-2xl transform transition-all">
+            <h2 id="bannerTitle" class="font-cyber text-3xl sm:text-5xl font-black tracking-wider text-cyan-400 neon-cyan mb-2">РАУНД 1</h2>
+            <p id="bannerSub" class="text-slate-300 text-sm sm:text-base">Приготовьтесь к бою!</p>
+            <div id="rematchContainer" class="hidden mt-6 pointer-events-auto flex justify-center gap-3">
+                <button id="rematchBtn" class="px-6 py-3 rounded-xl font-cyber font-bold text-sm bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 shadow-lg shadow-cyan-500/30 transition transform hover:scale-105">
+                    РЕВАНШ
+                </button>
+                <button id="backLobbyBtn" class="px-6 py-3 rounded-xl font-cyber font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition">
+                    В ЛОББИ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Главное меню / Лобби мультиплеера -->
+    <div id="lobbyOverlay" class="absolute inset-0 bg-slate-950/80 backdrop-blur-md scanlines flex items-center justify-center p-4 z-30 overflow-y-auto">
+        <div class="max-w-xl w-full bg-slate-900/95 border border-slate-700/80 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+            <!-- Декоративная неоновая полоса сверху -->
+            <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-cyan-400 via-purple-500 to-rose-500"></div>
+
+            <div class="text-center mb-6">
+                <span class="inline-block px-3 py-1 rounded-full text-[11px] font-cyber tracking-widest bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 mb-2">
+                    WEBRTC P2P MULTIPLAYER
+                </span>
+                <h1 class="font-cyber text-3xl sm:text-4xl font-black tracking-tight text-white">
+                    НЕОНОВАЯ <span class="text-cyan-400 neon-cyan">АРЕНА</span>
+                </h1>
+                <p class="text-slate-400 text-xs sm:text-sm mt-1">
+                    Тактическая кибер-дуэль 1 на 1 с рикошетами, рывками и энерго-усилениями
+                </p>
+            </div>
+
+            <!-- Сообщение об ошибке или статусе -->
+            <div id="lobbyStatusBox" class="hidden mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs sm:text-sm text-center"></div>
+
+            <!-- Основной экран выбора режима -->
+            <div id="menuMainSection" class="space-y-4">
+                <!-- Блок Онлайн-мультиплеера -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Создать комнату -->
+                    <div class="bg-slate-950/80 p-4 rounded-2xl neon-box-cyan flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-cyber text-sm font-bold text-cyan-400 mb-1">СОЗДАТЬ КОМНАТУ</h3>
+                            <p class="text-xs text-slate-400 mb-4">Получите 4-значный код и отправьте его другу или откройте вторую вкладку.</p>
+                        </div>
+                        <button id="createRoomBtn" class="w-full py-3 rounded-xl font-cyber font-bold text-xs sm:text-sm bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-lg shadow-cyan-500/20">
+                            СОЗДАТЬ ИГРУ
+                        </button>
+                    </div>
+
+                    <!-- Войти в комнату -->
+                    <div class="bg-slate-950/80 p-4 rounded-2xl neon-box-pink flex flex-col justify-between">
+                        <div>
+                            <h3 class="font-cyber text-sm font-bold text-rose-400 mb-1">ВОЙТИ ПО КОДУ</h3>
+                            <p class="text-xs text-slate-400 mb-2">Введите код комнаты от создателя:</p>
+                            <input id="roomCodeInput" type="text" maxlength="4" placeholder="ABCD"
+                                class="w-full mb-2.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 focus:border-rose-500 focus:outline-none text-center font-cyber text-lg tracking-[0.3em] uppercase text-white placeholder-slate-600">
+                        </div>
+                        <button id="joinRoomBtn" class="w-full py-3 rounded-xl font-cyber font-bold text-xs sm:text-sm bg-rose-600 hover:bg-rose-500 text-white transition shadow-lg shadow-rose-500/20">
+                            ПОДКЛЮЧИТЬСЯ
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Разделитель -->
+                <div class="relative flex py-1 items-center">
+                    <div class="flex-grow border-t border-slate-800"></div>
+                    <span class="flex-shrink mx-3 text-xs text-slate-500 uppercase tracking-wider">или тренировка</span>
+                    <div class="flex-grow border-t border-slate-800"></div>
+                </div>
+
+                <!-- Игра против Бота -->
+                <button id="playBotBtn" class="w-full py-3.5 rounded-2xl font-cyber font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 hover:border-cyan-400/50 transition flex items-center justify-center gap-2">
+                    <span>🤖</span>
+                    <span>ИГРАТЬ ПРОТИВ КИБЕР-БОТА (МГНОВЕННЫЙ СТАРТ)</span>
+                </button>
+
+                <!-- Кнопка скачивания HTML-файла для запуска мультиплеера в браузере -->
+                <button id="downloadHtmlBtn" class="w-full py-2.5 rounded-xl font-cyber font-semibold text-xs bg-slate-950/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/30 transition flex items-center justify-center gap-2">
+                    <span>⬇️</span>
+                    <span>СКАЧАТЬ .HTML ФАЙЛ (ДЛЯ ОНЛАЙН-МУЛЬТИПЛЕЕРА В БРАУЗЕРЕ)</span>
+                </button>
+            </div>
+
+            <!-- Экран ожидания второго игрока (Хост) -->
+            <div id="menuHostWaitSection" class="hidden text-center space-y-4 py-2">
+                <div class="p-5 rounded-2xl bg-slate-950 border border-cyan-500/40">
+                    <p class="text-xs text-slate-400 uppercase tracking-wider mb-2">Код вашей комнаты</p>
+                    <div class="flex items-center justify-center gap-3">
+                        <span id="generatedRoomCode" class="font-cyber text-4xl sm:text-5xl font-black tracking-[0.25em] text-cyan-400 neon-cyan">----</span>
+                        <button id="copyCodeBtn" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-cyan-300 transition">
+                            Копировать
+                        </button>
+                    </div>
+                    <p id="copyFeedback" class="text-[11px] text-emerald-400 h-4 mt-1"></p>
+                </div>
+
+                <div class="flex items-center justify-center gap-3 text-sm text-slate-300">
+                    <svg class="animate-spin h-5 w-5 text-cyan-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Ожидание подключения второго игрока...</span>
+                </div>
+
+                <p class="text-xs text-slate-400 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    💡 <b>Как протестировать одному:</b> откройте этот файл/страницу во второй вкладке браузера, нажмите «Войти по коду» и введите код выше.
+                </p>
+
+                <button id="cancelHostBtn" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">
+                    Отмена
+                </button>
+            </div>
+
+            <!-- Памятка по управлению -->
+            <div class="mt-6 pt-4 border-t border-slate-800/80 grid grid-cols-3 gap-2 text-center text-[11px] text-slate-400">
+                <div class="bg-slate-950/50 p-2 rounded-xl">
+                    <span class="block font-cyber text-slate-200 mb-0.5">W A S D / ⬆⬇⬅➡</span>
+                    Движение
+                </div>
+                <div class="bg-slate-950/50 p-2 rounded-xl">
+                    <span class="block font-cyber text-slate-200 mb-0.5">МЫШЬ + ЛКМ</span>
+                    Прицел и огонь
+                </div>
+                <div class="bg-slate-950/50 p-2 rounded-xl">
+                    <span class="block font-cyber text-slate-200 mb-0.5">SHIFT / ПРОБЕЛ</span>
+                    Рывок (неуязвимость)
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Мобильные сенсорные контролы (показываются только на touch-устройствах во время боя) -->
+    <div id="mobileControls" class="hidden fixed bottom-4 left-4 right-4 flex justify-between items-end pointer-events-none z-20 sm:hidden">
+        <div id="touchMoveZone" class="w-28 h-28 rounded-full bg-slate-900/60 border border-cyan-500/40 pointer-events-auto flex items-center justify-center text-[10px] text-cyan-300/70">
+            ДВИЖЕНИЕ
+        </div>
+        <div class="flex gap-3 pointer-events-auto">
+            <button id="touchDashBtn" class="w-14 h-14 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200 font-cyber text-xs font-bold active:scale-95">
+                РЫВОК
+            </button>
+            <button id="touchFireBtn" class="w-16 h-16 rounded-full bg-rose-500/40 border border-rose-400 text-white font-cyber text-xs font-bold active:scale-95">
+                ОГОНЬ
+            </button>
+        </div>
+    </div>
+
+<script>
+/**
+ * НЕОНОВАЯ АРЕНА: ДУЭЛЬ (Neon Arena Duels)
+ * Архитектура:
+ * - Виртуальное разрешение арены: 1200 x 720 (автоматически масштабируется под любой экран).
+ * - Авторитативный Хост (Host-Authoritative): Хост симулирует физику, пули, стены, бонусы и урон.
+ * - Гость (Guest): Отправляет свои нажатия клавиш и угол прицеливания по WebRTC DataChannel,
+ *   получает снапшоты мира и плавно интерполирует позиции.
+ * - Процедурный звук на Web Audio API (без внешних аудиофайлов).
+ */
+
+// ==========================================
+// 1. ЗВУКОВОЙ ДВИЖОК (Web Audio API)
+// ==========================================
+class SoundEngine {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+    }
+
+    playShoot(pitchOffset = 0) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(680 + pitchOffset, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+    }
+
+    playRicochet() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1100, now);
+        osc.frequency.exponentialRampToValueAtTime(1650, now + 0.06);
+
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.07);
+    }
+
+    playDash() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(520, now + 0.16);
+
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.18);
+    }
+
+    playHit() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.14);
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+    }
+
+    playExplosion() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * 0.4;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.12));
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(450, now);
+        filter.frequency.linearRampToValueAtTime(80, now + 0.4);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+    }
+
+    playPowerup() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+        notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+            gain.gain.setValueAtTime(0.11, now + idx * 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.12);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.045);
+            osc.stop(now + idx * 0.045 + 0.13);
+        });
+    }
+}
+
+const sound = new SoundEngine();
+
+// ==========================================
+// 2. КОНСТАНТЫ И СОСТОЯНИЕ ИГРЫ
+// ==========================================
+const ARENA_W = 1200;
+const ARENA_H = 720;
+const WIN_SCORE = 5;
+const PEER_PREFIX = 'neon-duel-arena-v1-';
+
+const POWERUP_TYPES = [
+    { id: 'shield', label: 'ЩИТ', color: '#38bdf8', icon: '🛡️' },
+    { id: 'triple', label: 'ЗАЛП x3', color: '#f472b6', icon: '🔱' },
+    { id: 'rapid', label: 'СКОРОСТРЕЛ', color: '#facc15', icon: '⚡' },
+    { id: 'speed', label: 'УСКОРЕНИЕ', color: '#4ade80', icon: '💨' }
+];
+
+// Карта препятствий (неоновые энерго-блоки, от которых рикошетят пули)
+const INITIAL_WALLS = [
+    // Центральные тактические колонны
+    { x: 575, y: 150, w: 50, h: 120, destructible: false },
+    { x: 575, y: 450, w: 50, h: 120, destructible: false },
+    // Боковые укрытия для Игрока 1 (слева)
+    { x: 260, y: 190, w: 35, h: 110, destructible: true, hp: 60, maxHp: 60 },
+    { x: 260, y: 420, w: 35, h: 110, destructible: true, hp: 60, maxHp: 60 },
+    // Боковые укрытия для Игрока 2 (справа)
+    { x: 905, y: 190, w: 35, h: 110, destructible: true, hp: 60, maxHp: 60 },
+    { x: 905, y: 420, w: 35, h: 110, destructible: true, hp: 60, maxHp: 60 },
+    // Диагональные отражатели
+    { x: 420, y: 335, w: 70, h: 50, destructible: false },
+    { x: 710, y: 335, w: 70, h: 50, destructible: false }
+];
+
+const state = {
+    mode: 'MENU', // 'MENU', 'BOT', 'HOST', 'GUEST'
+    phase: 'IDLE', // 'IDLE', 'COUNTDOWN', 'PLAYING', 'ROUND_OVER', 'MATCH_OVER'
+    round: 1,
+    scores: { p1: 0, p2: 0 },
+    shakeTime: 0,
+    shakeIntensity: 0,
+    hitStop: 0,
+    walls: [],
+    bullets: [],
+    particles: [],
+    floatingTexts: [],
+    powerup: null,
+    powerupTimer: 4.0,
+    players: {
+        p1: createPlayerObj(1, 140, ARENA_H / 2, '#00f3ff'),
+        p2: createPlayerObj(2, ARENA_W - 140, ARENA_H / 2, '#ff0055')
+    },
+    // Сетевые параметры
+    peer: null,
+    conn: null,
+    roomCode: '',
+    ping: 0,
+    lastPingSent: 0,
+    remoteInput: { up: false, down: false, left: false, right: false, angle: Math.PI, shoot: false, dash: false },
+    localInput: { up: false, down: false, left: false, right: false, angle: 0, shoot: false, dash: false },
+    // Для плавной интерполяции у Гостя
+    targetSnapshot: null
+};
+
+function createPlayerObj(id, x, y, color) {
+    return {
+        id,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        radius: 20,
+        angle: id === 1 ? 0 : Math.PI,
+        color,
+        hp: 100,
+        maxHp: 100,
+        shield: 0,
+        fireCooldown: 0,
+        dashCooldown: 0,
+        dashMaxCooldown: 2.2,
+        dashActiveTime: 0,
+        buffs: {
+            triple: 0,
+            rapid: 0,
+            speed: 0
+        },
+        trail: []
+    };
+}
+
+// ==========================================
+// 3. DOM-ЭЛЕМЕНТЫ И ИНТЕРФЕЙС
+// ==========================================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const lobbyOverlay = document.getElementById('lobbyOverlay');
+const lobbyStatusBox = document.getElementById('lobbyStatusBox');
+const menuMainSection = document.getElementById('menuMainSection');
+const menuHostWaitSection = document.getElementById('menuHostWaitSection');
+const generatedRoomCodeEl = document.getElementById('generatedRoomCode');
+const copyCodeBtn = document.getElementById('copyCodeBtn');
+const copyFeedback = document.getElementById('copyFeedback');
+const roomCodeInput = document.getElementById('roomCodeInput');
+
+const hud = document.getElementById('hud');
+const p1Label = document.getElementById('p1Label');
+const p2Label = document.getElementById('p2Label');
+const p1HpBar = document.getElementById('p1HpBar');
+const p2HpBar = document.getElementById('p2HpBar');
+const p1DashBar = document.getElementById('p1DashBar');
+const p2DashBar = document.getElementById('p2DashBar');
+const p1ScoreEl = document.getElementById('p1Score');
+const p2ScoreEl = document.getElementById('p2Score');
+const netStatusText = document.getElementById('netStatusText');
+
+const announcementBanner = document.getElementById('announcementBanner');
+const bannerTitle = document.getElementById('bannerTitle');
+const bannerSub = document.getElementById('bannerSub');
+const rematchContainer = document.getElementById('rematchContainer');
+const rematchBtn = document.getElementById('rematchBtn');
+const backLobbyBtn = document.getElementById('backLobbyBtn');
+
+function showLobbyMessage(msg, isError = false) {
+    lobbyStatusBox.textContent = msg;
+    lobbyStatusBox.classList.remove('hidden', 'bg-amber-500/10', 'border-amber-500/40', 'text-amber-300', 'bg-rose-500/15', 'border-rose-500/50', 'text-rose-300');
+    if (isError) {
+        lobbyStatusBox.classList.add('bg-rose-500/15', 'border-rose-500/50', 'text-rose-300');
+    } else {
+        lobbyStatusBox.classList.add('bg-amber-500/10', 'border-amber-500/40', 'text-amber-300');
+    }
+}
+
+function hideLobbyMessage() {
+    lobbyStatusBox.classList.add('hidden');
+}
+
+// Скачивание автономного HTML-файла на устройство
+document.getElementById('downloadHtmlBtn').addEventListener('click', () => {
+    const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'neon_arena_duels.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showLobbyMessage('Файл neon_arena_duels.html скачан! Откройте его в двух вкладках браузера для проверки мультиплеера.', false);
+});
+
+// ==========================================
+// 4. МУЛЬТИПЛЕЕР (PeerJS WebRTC)
+// ==========================================
+function generateRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 4; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return code;
+}
+
+function cleanupNetwork() {
+    if (state.conn) {
+        try { state.conn.close(); } catch (e) {}
+        state.conn = null;
+    }
+    if (state.peer) {
+        try { state.peer.destroy(); } catch (e) {}
+        state.peer = null;
+    }
+}
+
+// Создать комнату (HOST)
+document.getElementById('createRoomBtn').addEventListener('click', () => {
+    sound.init();
+    hideLobbyMessage();
+    cleanupNetwork();
+
+    const code = generateRoomCode();
+    state.roomCode = code;
+    state.mode = 'HOST';
+
+    menuMainSection.classList.add('hidden');
+    menuHostWaitSection.classList.remove('hidden');
+    generatedRoomCodeEl.textContent = code;
+
+    try {
+        state.peer = new Peer(PEER_PREFIX + code, {
+            debug: 1
+        });
+
+        state.peer.on('open', (id) => {
+            console.log('Хост зарегистрирован:', id);
+        });
+
+        state.peer.on('connection', (connection) => {
+            if (state.conn) {
+                connection.close();
+                return;
+            }
+            state.conn = connection;
+            setupHostConnection(connection);
+        });
+
+        state.peer.on('error', (err) => {
+            console.error('PeerJS Host Error:', err);
+            const isSandbox = String(err.message || '').includes('Canvas') || String(err.message || '').includes('WebSocket');
+            showLobbyMessage(
+                isSandbox
+                    ? 'В предпросмотре Canvas внешние WebSocket-соединения заблокированы. Нажмите «Скачать .HTML файл» ниже и откройте его в обычной вкладке браузера — там мультиплеер работает!'
+                    : 'Ошибка сети: ' + (err.type === 'unavailable-id' ? 'Код занят, попробуйте снова.' : err.message),
+                true
+            );
+            menuHostWaitSection.classList.add('hidden');
+            menuMainSection.classList.remove('hidden');
+        });
+    } catch (e) {
+        const isSandbox = String(e.message || '').includes('Canvas') || String(e.message || '').includes('WebSocket');
+        showLobbyMessage(
+            isSandbox
+                ? 'Песочница Canvas блокирует WebSocket. Скачайте .HTML файл кнопкой ниже и откройте его напрямую в браузере!'
+                : 'Не удалось инициализировать WebRTC: ' + e.message,
+            true
+        );
+        menuHostWaitSection.classList.add('hidden');
+        menuMainSection.classList.remove('hidden');
+    }
+});
+
+// Копирование кода комнаты (совместимо с iFrame через execCommand)
+copyCodeBtn.addEventListener('click', () => {
+    const tempInput = document.createElement('input');
+    tempInput.value = state.roomCode;
+    document.body.appendChild(tempInput);
+    tempInput.select();
+    try {
+        document.execCommand('copy');
+        copyFeedback.textContent = 'Код скопирован в буфер обмена!';
+        setTimeout(() => copyFeedback.textContent = '', 2000);
+    } catch (err) {
+        copyFeedback.textContent = 'Скопируйте код вручную: ' + state.roomCode;
+    }
+    document.body.removeChild(tempInput);
+});
+
+// Отмена ожидания хоста
+document.getElementById('cancelHostBtn').addEventListener('click', () => {
+    cleanupNetwork();
+    state.mode = 'MENU';
+    menuHostWaitSection.classList.add('hidden');
+    menuMainSection.classList.remove('hidden');
+});
+
+// Подключиться к комнате (GUEST)
+document.getElementById('joinRoomBtn').addEventListener('click', () => {
+    sound.init();
+    const rawCode = roomCodeInput.value.trim().toUpperCase();
+    if (rawCode.length !== 4) {
+        showLobbyMessage('Введите ровно 4 символа кода комнаты!', true);
+        return;
+    }
+
+    hideLobbyMessage();
+    cleanupNetwork();
+    state.mode = 'GUEST';
+    state.roomCode = rawCode;
+    showLobbyMessage('Подключение к комнате ' + rawCode + '...');
+
+    try {
+        state.peer = new Peer({ debug: 1 });
+
+        state.peer.on('open', () => {
+            const conn = state.peer.connect(PEER_PREFIX + rawCode, {
+                reliable: false // Низкая задержка для реалтайм экшена
+            });
+            state.conn = conn;
+            setupGuestConnection(conn);
+        });
+
+        state.peer.on('error', (err) => {
+            console.error('PeerJS Guest Error:', err);
+            const isSandbox = String(err.message || '').includes('Canvas') || String(err.message || '').includes('WebSocket');
+            showLobbyMessage(
+                isSandbox
+                    ? 'Песочница Canvas блокирует WebSocket. Скачайте .HTML файл кнопкой ниже и откройте его напрямую в браузере!'
+                    : 'Комната ' + rawCode + ' не найдена или недоступна.',
+                true
+            );
+            state.mode = 'MENU';
+        });
+    } catch (e) {
+        showLobbyMessage('Ошибка подключения: ' + e.message, true);
+    }
+});
+
+function setupHostConnection(conn) {
+    conn.on('open', () => {
+        console.log('Игрок 2 подключился!');
+        startMatch('HOST');
+    });
+
+    conn.on('data', (data) => {
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'INPUT') {
+            state.remoteInput = data.input;
+        } else if (data.type === 'PING') {
+            conn.send({ type: 'PONG', t: data.t });
+        } else if (data.type === 'REMATCH_REQ') {
+            if (state.phase === 'MATCH_OVER') {
+                resetMatchState();
+                startRound();
+            }
+        }
+    });
+
+    conn.on('close', () => {
+        handleDisconnect('Соперник отключился от арены.');
+    });
+}
+
+function setupGuestConnection(conn) {
+    conn.on('open', () => {
+        console.log('Успешное подключение к Хосту!');
+        startMatch('GUEST');
+        // Запускаем замер пинга каждые 1.5 сек
+        setInterval(() => {
+            if (state.conn && state.conn.open && state.mode === 'GUEST') {
+                state.conn.send({ type: 'PING', t: performance.now() });
+            }
+        }, 1500);
+    });
+
+    conn.on('data', (data) => {
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'SNAPSHOT') {
+            applyWorldSnapshot(data.snap);
+        } else if (data.type === 'EVENT') {
+            handleRemoteEvent(data.event);
+        } else if (data.type === 'PONG') {
+            state.ping = Math.round(performance.now() - data.t);
+            netStatusText.textContent = `Онлайн • ${state.ping} мс`;
+        }
+    });
+
+    conn.on('close', () => {
+        handleDisconnect('Соединение с хостом разорвано.');
+    });
+}
+
+function handleDisconnect(reason) {
+    if (state.mode === 'MENU') return;
+    cleanupNetwork();
+    returnToLobby();
+    showLobbyMessage(reason, true);
+}
+
+// Запуск против Бота
+document.getElementById('playBotBtn').addEventListener('click', () => {
+    sound.init();
+    cleanupNetwork();
+    startMatch('BOT');
+});
+
+// ==========================================
+// 5. УПРАВЛЕНИЕ МАТЧЕМ И РАУНДАМИ
+// ==========================================
+function startMatch(mode) {
+    state.mode = mode;
+    lobbyOverlay.classList.add('hidden');
+    hud.classList.remove('hidden');
+
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        document.getElementById('mobileControls').classList.remove('hidden');
+    }
+
+    if (mode === 'BOT') {
+        p1Label.textContent = 'ИГРОК 1 (ВЫ)';
+        p2Label.textContent = 'КИБЕР-БОТ';
+        netStatusText.textContent = 'Офлайн • Тренировка';
+    } else if (mode === 'HOST') {
+        p1Label.textContent = 'ИГРОК 1 (ВЫ)';
+        p2Label.textContent = 'ИГРОК 2 (ГОСТЬ)';
+        netStatusText.textContent = `Комната: ${state.roomCode}`;
+    } else if (mode === 'GUEST') {
+        p1Label.textContent = 'ИГРОК 1 (ХОСТ)';
+        p2Label.textContent = 'ИГРОК 2 (ВЫ)';
+        netStatusText.textContent = 'Подключено...';
+    }
+
+    resetMatchState();
+    if (mode !== 'GUEST') {
+        startRound();
+    }
+}
+
+function resetMatchState() {
+    state.scores = { p1: 0, p2: 0 };
+    state.round = 1;
+    updateScoreUI();
+}
+
+function startRound() {
+    state.phase = 'COUNTDOWN';
+    state.bullets = [];
+    state.powerup = null;
+    state.powerupTimer = 3.5;
+
+    // Восстанавливаем стены
+    state.walls = INITIAL_WALLS.map(w => ({ ...w }));
+
+    // Сбрасываем позиции игроков
+    state.players.p1 = createPlayerObj(1, 140, ARENA_H / 2, '#00f3ff');
+    state.players.p2 = createPlayerObj(2, ARENA_W - 140, ARENA_H / 2, '#ff0055');
+
+    showBanner(`РАУНД ${state.round}`, 'Бой начнётся через секунду...', '#00f3ff', false);
+    broadcastEvent({ kind: 'BANNER', title: `РАУНД ${state.round}`, sub: 'Бой начнётся через секунду...', color: '#00f3ff', showRematch: false });
+
+    setTimeout(() => {
+        if (state.phase === 'COUNTDOWN') {
+            state.phase = 'PLAYING';
+            hideBanner();
+            broadcastEvent({ kind: 'HIDE_BANNER' });
+        }
+    }, 1400);
+}
+
+function showBanner(title, sub, color, showRematch) {
+    announcementBanner.classList.remove('hidden');
+    bannerTitle.textContent = title;
+    bannerTitle.style.color = color;
+    bannerTitle.style.textShadow = `0 0 18px ${color}`;
+    bannerSub.textContent = sub;
+    if (showRematch) {
+        rematchContainer.classList.remove('hidden');
+    } else {
+        rematchContainer.classList.add('hidden');
+    }
+}
+
+function hideBanner() {
+    announcementBanner.classList.add('hidden');
+}
+
+function returnToLobby() {
+    cleanupNetwork();
+    state.mode = 'MENU';
+    state.phase = 'IDLE';
+    hud.classList.add('hidden');
+    announcementBanner.classList.add('hidden');
+    document.getElementById('mobileControls').classList.add('hidden');
+    lobbyOverlay.classList.remove('hidden');
+    menuHostWaitSection.classList.add('hidden');
+    menuMainSection.classList.remove('hidden');
+    hideLobbyMessage();
+}
+
+document.getElementById('exitBtn').addEventListener('click', returnToLobby);
+backLobbyBtn.addEventListener('click', returnToLobby);
+
+rematchBtn.addEventListener('click', () => {
+    if (state.mode === 'BOT' || state.mode === 'HOST') {
+        resetMatchState();
+        startRound();
+    } else if (state.mode === 'GUEST' && state.conn && state.conn.open) {
+        state.conn.send({ type: 'REMATCH_REQ' });
+        bannerSub.textContent = 'Запрос на реванш отправлен хосту...';
+    }
+});
+
+document.getElementById('muteBtn').addEventListener('click', (e) => {
+    const isMuted = sound.toggleMute();
+    e.target.textContent = isMuted ? '🔇' : '🔊';
+});
+
+// ==========================================
+// 6. ВВОД ИГРОКА (Клавиатура, Мышь, Тач)
+// ==========================================
+const keys = {};
+let mouseScreenX = 0;
+let mouseScreenY = 0;
+let mouseDown = false;
+
+window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        state.localInput.dash = true;
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        state.localInput.dash = false;
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouseScreenX = e.clientX - rect.left;
+    mouseScreenY = e.clientY - rect.top;
+});
+
+canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 0) {
+        mouseDown = true;
+        sound.init();
+    } else if (e.button === 2) {
+        state.localInput.dash = true;
+    }
+});
+
+window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) mouseDown = false;
+    if (e.button === 2) state.localInput.dash = false;
+});
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// Сенсорное управление для мобильных экранов
+const touchMoveZone = document.getElementById('touchMoveZone');
+let touchOrigin = null;
+
+touchMoveZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    touchOrigin = { x: t.clientX, y: t.clientY };
+});
+
+touchMoveZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!touchOrigin) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchOrigin.x;
+    const dy = t.clientY - touchOrigin.y;
+    state.localInput.left = dx < -15;
+    state.localInput.right = dx > 15;
+    state.localInput.up = dy < -15;
+    state.localInput.down = dy > 15;
+});
+
+touchMoveZone.addEventListener('touchend', () => {
+    touchOrigin = null;
+    state.localInput.left = state.localInput.right = state.localInput.up = state.localInput.down = false;
+});
+
+document.getElementById('touchDashBtn').addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    state.localInput.dash = true;
+});
+document.getElementById('touchDashBtn').addEventListener('touchend', () => {
+    state.localInput.dash = false;
+});
+document.getElementById('touchFireBtn').addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    mouseDown = true;
+});
+document.getElementById('touchFireBtn').addEventListener('touchend', () => {
+    mouseDown = false;
+});
+
+function updateLocalInput() {
+    const myPlayer = state.mode === 'GUEST' ? state.players.p2 : state.players.p1;
+    const transform = getArenaTransform();
+    const arenaMouseX = (mouseScreenX - transform.offsetX) / transform.scale;
+    const arenaMouseY = (mouseScreenY - transform.offsetY) / transform.scale;
+
+    state.localInput.up = !!(keys['KeyW'] || keys['ArrowUp'] || state.localInput.up);
+    state.localInput.down = !!(keys['KeyS'] || keys['ArrowDown'] || state.localInput.down);
+    state.localInput.left = !!(keys['KeyA'] || keys['ArrowLeft'] || state.localInput.left);
+    state.localInput.right = !!(keys['KeyD'] || keys['ArrowRight'] || state.localInput.right);
+    state.localInput.shoot = mouseDown;
+
+    // Если клавиатура не зажата (для десктопа), сбрасываем мобильные флаги
+    if (!touchOrigin) {
+        state.localInput.up = !!(keys['KeyW'] || keys['ArrowUp']);
+        state.localInput.down = !!(keys['KeyS'] || keys['ArrowDown']);
+        state.localInput.left = !!(keys['KeyA'] || keys['ArrowLeft']);
+        state.localInput.right = !!(keys['KeyD'] || keys['ArrowRight']);
+    }
+
+    if (myPlayer) {
+        state.localInput.angle = Math.atan2(arenaMouseY - myPlayer.y, arenaMouseX - myPlayer.x);
+    }
+}
+
+// ==========================================
+// 7. ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ (БОТ)
+// ==========================================
+let botStraifeDir = 1;
+let botChangeTimer = 0;
+
+function computeBotInput(dt) {
+    const bot = state.players.p2;
+    const target = state.players.p1;
+
+    botChangeTimer -= dt;
+    if (botChangeTimer <= 0) {
+        botStraifeDir = Math.random() > 0.5 ? 1 : -1;
+        botChangeTimer = 0.8 + Math.random() * 1.2;
+    }
+
+    const dx = target.x - bot.x;
+    const dy = target.y - bot.y;
+    const dist = Math.hypot(dx, dy);
+    const angleToPlayer = Math.atan2(dy, dx);
+
+    // Небольшое упреждение прицела
+    const aimAngle = angleToPlayer + (Math.random() - 0.5) * 0.12;
+
+    let moveX = 0;
+    let moveY = 0;
+
+    // Если на арене есть бонус, бот стремится к нему
+    if (state.powerup && dist > 260) {
+        const pdx = state.powerup.x - bot.x;
+        const pdy = state.powerup.y - bot.y;
+        const pAng = Math.atan2(pdy, pdx);
+        moveX = Math.cos(pAng);
+        moveY = Math.sin(pAng);
+    } else {
+        // Держим оптимальную дистанцию и стрейфимся
+        const desiredDist = 360;
+        const radial = dist > desiredDist ? 0.6 : -0.6;
+        const perpAngle = angleToPlayer + (Math.PI / 2) * botStraifeDir;
+        moveX = Math.cos(angleToPlayer) * radial + Math.cos(perpAngle) * 0.85;
+        moveY = Math.sin(angleToPlayer) * radial + Math.sin(perpAngle) * 0.85;
+    }
+
+    // Уклонение рывком, если рядом летит пуля игрока
+    let wantDash = false;
+    for (const b of state.bullets) {
+        if (b.owner === 1) {
+            const bDist = Math.hypot(b.x - bot.x, b.y - bot.y);
+            if (bDist < 130 && bot.dashCooldown <= 0) {
+                wantDash = true;
+                break;
+            }
+        }
+    }
+
+    return {
+        up: moveY < -0.25,
+        down: moveY > 0.25,
+        left: moveX < -0.25,
+        right: moveX > 0.25,
+        angle: aimAngle,
+        shoot: state.phase === 'PLAYING',
+        dash: wantDash
+    };
+}
+
+// ==========================================
+// 8. ФИЗИКА И СИМУЛЯЦИЯ АРЕНЫ (HOST / BOT)
+// ==========================================
+function updateSimulation(dt) {
+    // Обновляем эффекты тряски экрана и частиц на всех клиентах
+    if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+    updateParticles(dt);
+    updateFloatingTexts(dt);
+
+    // Если мы Гость, мы не симулируем физику, а только отправляем ввод и интерполируем мир
+    if (state.mode === 'GUEST') {
+        if (state.conn && state.conn.open) {
+            state.conn.send({ type: 'INPUT', input: state.localInput });
+        }
+        interpolateGuestWorld(dt);
+        updateHudBars();
+        return;
+    }
+
+    if (state.mode === 'MENU' || state.phase === 'IDLE') return;
+
+    if (state.hitStop > 0) {
+        state.hitStop -= dt;
+        return;
+    }
+
+    const p1Input = state.localInput;
+    const p2Input = state.mode === 'BOT' ? computeBotInput(dt) : state.remoteInput;
+
+    if (state.phase === 'PLAYING') {
+        updatePlayer(state.players.p1, p1Input, dt);
+        updatePlayer(state.players.p2, p2Input, dt);
+        updateBullets(dt);
+        updatePowerups(dt);
+    }
+
+    updateHudBars();
+
+    // Если мы Хост, отправляем состояние мира Гостю
+    if (state.mode === 'HOST' && state.conn && state.conn.open) {
+        sendWorldSnapshot();
+    }
+}
+
+function updatePlayer(p, input, dt) {
+    p.angle = input.angle;
+
+    // Таймеры баффов и перезарядок
+    if (p.fireCooldown > 0) p.fireCooldown -= dt;
+    if (p.dashCooldown > 0) p.dashCooldown -= dt;
+    if (p.dashActiveTime > 0) p.dashActiveTime -= dt;
+    if (p.buffs.triple > 0) p.buffs.triple -= dt;
+    if (p.buffs.rapid > 0) p.buffs.rapid -= dt;
+    if (p.buffs.speed > 0) p.buffs.speed -= dt;
+
+    // Вектор движения
+    let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    let iy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    const len = Math.hypot(ix, iy);
+    if (len > 0) {
+        ix /= len;
+        iy /= len;
+    }
+
+    // Активация рывка (Dash)
+    if (input.dash && p.dashCooldown <= 0 && p.dashActiveTime <= 0) {
+        p.dashActiveTime = 0.18;
+        p.dashCooldown = p.dashMaxCooldown;
+        const dashDirX = len > 0 ? ix : Math.cos(p.angle);
+        const dashDirY = len > 0 ? iy : Math.sin(p.angle);
+        p.vx = dashDirX * 920;
+        p.vy = dashDirY * 920;
+        sound.playDash();
+        broadcastEvent({ kind: 'SOUND', name: 'dash' });
+        spawnBurst(p.x, p.y, p.color, 14);
+    }
+
+    if (p.dashActiveTime <= 0) {
+        const baseSpeed = p.buffs.speed > 0 ? 410 : 295;
+        p.vx = ix * baseSpeed;
+        p.vy = iy * baseSpeed;
+    }
+
+    // Перемещение и коллизии со стенами арены
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Границы арены
+    p.x = Math.max(p.radius + 12, Math.min(ARENA_W - p.radius - 12, p.x));
+    p.y = Math.max(p.radius + 12, Math.min(ARENA_H - p.radius - 12, p.y));
+
+    // Коллизия со внутренними блоками
+    for (const w of state.walls) {
+        resolveCircleRect(p, w);
+    }
+
+    // След за игроком
+    p.trail.push({ x: p.x, y: p.y, alpha: 0.55 });
+    if (p.trail.length > 10) p.trail.shift();
+    p.trail.forEach(t => t.alpha *= 0.88);
+
+    // Стрельба
+    if (input.shoot && p.fireCooldown <= 0) {
+        fireWeapon(p);
+    }
+}
+
+function fireWeapon(p) {
+    const cooldown = p.buffs.rapid > 0 ? 0.13 : 0.24;
+    p.fireCooldown = cooldown;
+
+    const muzzleDist = p.radius + 12;
+    const angles = p.buffs.triple > 0
+        ? [p.angle - 0.16, p.angle, p.angle + 0.16]
+        : [p.angle];
+
+    angles.forEach(ang => {
+        const bx = p.x + Math.cos(ang) * muzzleDist;
+        const by = p.y + Math.sin(ang) * muzzleDist;
+        const speed = 780;
+        state.bullets.push({
+            owner: p.id,
+            x: bx,
+            y: by,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: 5,
+            bounces: 2,
+            color: p.color,
+            damage: p.buffs.triple > 0 ? 15 : 20,
+            trail: []
+        });
+    });
+
+    sound.playShoot(p.id === 1 ? 0 : -90);
+    broadcastEvent({ kind: 'SOUND', name: 'shoot', pitch: p.id === 1 ? 0 : -90 });
+}
+
+function updateBullets(dt) {
+    for (let i = state.bullets.length - 1; i >= 0; i--) {
+        const b = state.bullets[i];
+        b.trail.push({ x: b.x, y: b.y });
+        if (b.trail.length > 7) b.trail.shift();
+
+        const nextX = b.x + b.vx * dt;
+        const nextY = b.y + b.vy * dt;
+        let bounced = false;
+
+        // Рикошет от внешних границ арены
+        if (nextX - b.radius < 10 || nextX + b.radius > ARENA_W - 10) {
+            b.vx = -b.vx;
+            bounced = true;
+        }
+        if (nextY - b.radius < 10 || nextY + b.radius > ARENA_H - 10) {
+            b.vy = -b.vy;
+            bounced = true;
+        }
+
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        // Рикошет от препятствий
+        for (let wIdx = state.walls.length - 1; wIdx >= 0; wIdx--) {
+            const w = state.walls[wIdx];
+            if (circleRectOverlap(b.x, b.y, b.radius, w)) {
+                // Определяем сторону столкновения
+                const prevX = b.x - b.vx * dt;
+                const prevY = b.y - b.vy * dt;
+                if (prevX + b.radius <= w.x || prevX - b.radius >= w.x + w.w) {
+                    b.vx = -b.vx;
+                } else {
+                    b.vy = -b.vy;
+                }
+                b.x += b.vx * dt;
+                b.y += b.vy * dt;
+                bounced = true;
+
+                // Разрушаемые энерго-блоки получают урон
+                if (w.destructible) {
+                    w.hp -= 15;
+                    spawnBurst(b.x, b.y, '#38bdf8', 8);
+                    if (w.hp <= 0) {
+                        spawnBurst(w.x + w.w / 2, w.y + w.h / 2, '#38bdf8', 24);
+                        state.walls.splice(wIdx, 1);
+                        sound.playExplosion();
+                    }
+                }
+                break;
+            }
+        }
+
+        if (bounced) {
+            b.bounces--;
+            if (b.bounces < 0) {
+                spawnBurst(b.x, b.y, b.color, 6);
+                state.bullets.splice(i, 1);
+                continue;
+            } else {
+                sound.playRicochet();
+                broadcastEvent({ kind: 'SOUND', name: 'ricochet' });
+                spawnBurst(b.x, b.y, '#ffffff', 5);
+            }
+        }
+
+        // Проверка попадания в игроков
+        const target = b.owner === 1 ? state.players.p2 : state.players.p1;
+        const distToTarget = Math.hypot(b.x - target.x, b.y - target.y);
+
+        if (distToTarget < b.radius + target.radius) {
+            state.bullets.splice(i, 1);
+
+            // Если игрок в фазе рывка — неуязвимость!
+            if (target.dashActiveTime > 0) {
+                addFloatingText(target.x, target.y - 28, 'УКЛОНЕНИЕ!', '#fbbf24');
+                spawnBurst(b.x, b.y, '#fbbf24', 10);
+                continue;
+            }
+
+            applyDamage(target, b.damage, b.x, b.y);
+        }
+    }
+}
+
+function applyDamage(target, amount, hitX, hitY) {
+    sound.playHit();
+    broadcastEvent({ kind: 'SOUND', name: 'hit' });
+    triggerShake(0.14, 7);
+
+    if (target.shield > 0) {
+        target.shield = 0;
+        spawnBurst(hitX, hitY, '#38bdf8', 20);
+        addFloatingText(target.x, target.y - 30, 'ЩИТ ПРОБИТ!', '#38bdf8');
+        return;
+    }
+
+    target.hp = Math.max(0, target.hp - amount);
+    spawnBurst(hitX, hitY, target.color, 18);
+    addFloatingText(target.x, target.y - 25, `-${amount}`, '#ffffff');
+
+    if (target.hp <= 0 && state.phase === 'PLAYING') {
+        handleRoundWin(target.id === 1 ? 2 : 1);
+    }
+}
+
+function handleRoundWin(winnerId) {
+    state.phase = 'ROUND_OVER';
+    state.hitStop = 0.08;
+    triggerShake(0.45, 16);
+    sound.playExplosion();
+    broadcastEvent({ kind: 'SOUND', name: 'explosion' });
+
+    const loser = winnerId === 1 ? state.players.p2 : state.players.p1;
+    spawnBurst(loser.x, loser.y, loser.color, 55);
+
+    if (winnerId === 1) state.scores.p1++;
+    else state.scores.p2++;
+
+    updateScoreUI();
+
+    const winColor = winnerId === 1 ? '#00f3ff' : '#ff0055';
+    const winName = winnerId === 1 ? 'ИГРОК 1 (CYAN)' : (state.mode === 'BOT' ? 'КИБЕР-БОТ' : 'ИГРОК 2 (PINK)');
+
+    if (state.scores.p1 >= WIN_SCORE || state.scores.p2 >= WIN_SCORE) {
+        state.phase = 'MATCH_OVER';
+        const title = `ПОБЕДА: ${winName}!`;
+        const sub = `Итоговый счёт ${state.scores.p1} : ${state.scores.p2}`;
+        showBanner(title, sub, winColor, true);
+        broadcastEvent({ kind: 'BANNER', title, sub, color: winColor, showRematch: true });
+    } else {
+        const title = `РАУНД ЗА ${winName}`;
+        const sub = 'Следующий раунд через 2.5 сек...';
+        showBanner(title, sub, winColor, false);
+        broadcastEvent({ kind: 'BANNER', title, sub, color: winColor, showRematch: false });
+
+        state.round++;
+        setTimeout(() => {
+            if (state.phase === 'ROUND_OVER') {
+                startRound();
+            }
+        }, 2500);
+    }
+}
+
+function updatePowerups(dt) {
+    if (!state.powerup) {
+        state.powerupTimer -= dt;
+        if (state.powerupTimer <= 0) {
+            const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+            state.powerup = {
+                x: ARENA_W / 2,
+                y: ARENA_H / 2,
+                radius: 20,
+                pulse: 0,
+                ...type
+            };
+        }
+        return;
+    }
+
+    state.powerup.pulse += dt * 5;
+
+    // Проверка подбора игроками
+    [state.players.p1, state.players.p2].forEach(p => {
+        if (!state.powerup) return;
+        const d = Math.hypot(p.x - state.powerup.x, p.y - state.powerup.y);
+        if (d < p.radius + state.powerup.radius) {
+            const pw = state.powerup;
+            state.powerup = null;
+            state.powerupTimer = 7.0;
+
+            if (pw.id === 'shield') p.shield = 1;
+            else if (pw.id === 'triple') p.buffs.triple = 6.5;
+            else if (pw.id === 'rapid') p.buffs.rapid = 6.5;
+            else if (pw.id === 'speed') p.buffs.speed = 6.5;
+
+            sound.playPowerup();
+            broadcastEvent({ kind: 'SOUND', name: 'powerup' });
+            spawnBurst(pw.x, pw.y, pw.color, 25);
+            addFloatingText(p.x, p.y - 32, pw.label + '!', pw.color);
+        }
+    });
+}
+
+// ==========================================
+// 9. СИНХРОНИЗАЦИЯ СЕТИ (SNAPSHOTS)
+// ==========================================
+function sendWorldSnapshot() {
+    const snap = {
+        phase: state.phase,
+        scores: state.scores,
+        p1: {
+            x: Math.round(state.players.p1.x),
+            y: Math.round(state.players.p1.y),
+            angle: Number(state.players.p1.angle.toFixed(2)),
+            hp: state.players.p1.hp,
+            shield: state.players.p1.shield,
+            dashCd: Number(state.players.p1.dashCooldown.toFixed(2)),
+            dashAct: state.players.p1.dashActiveTime > 0,
+            buffs: state.players.p1.buffs
+        },
+        p2: {
+            x: Math.round(state.players.p2.x),
+            y: Math.round(state.players.p2.y),
+            angle: Number(state.players.p2.angle.toFixed(2)),
+            hp: state.players.p2.hp,
+            shield: state.players.p2.shield,
+            dashCd: Number(state.players.p2.dashCooldown.toFixed(2)),
+            dashAct: state.players.p2.dashActiveTime > 0,
+            buffs: state.players.p2.buffs
+        },
+        bullets: state.bullets.map(b => ({
+            x: Math.round(b.x),
+            y: Math.round(b.y),
+            color: b.color
+        })),
+        walls: state.walls,
+        powerup: state.powerup
+    };
+    state.conn.send({ type: 'SNAPSHOT', snap });
+}
+
+function broadcastEvent(event) {
+    if (state.mode === 'HOST' && state.conn && state.conn.open) {
+        state.conn.send({ type: 'EVENT', event });
+    }
+}
+
+function applyWorldSnapshot(snap) {
+    state.phase = snap.phase;
+    if (state.scores.p1 !== snap.scores.p1 || state.scores.p2 !== snap.scores.p2) {
+        state.scores = snap.scores;
+        updateScoreUI();
+    }
+    state.targetSnapshot = snap;
+    state.walls = snap.walls;
+    state.powerup = snap.powerup;
+
+    // Обновляем пули
+    state.bullets = snap.bullets.map(b => ({
+        x: b.x,
+        y: b.y,
+        radius: 5,
+        color: b.color,
+        trail: []
+    }));
+}
+
+function interpolateGuestWorld(dt) {
+    const snap = state.targetSnapshot;
+    if (!snap) return;
+
+    const lerpFactor = Math.min(1, dt * 22);
+    [
+        [state.players.p1, snap.p1],
+        [state.players.p2, snap.p2]
+    ].forEach(([p, target]) => {
+        p.x += (target.x - p.x) * lerpFactor;
+        p.y += (target.y - p.y) * lerpFactor;
+        p.angle = target.angle;
+        p.hp = target.hp;
+        p.shield = target.shield;
+        p.dashCooldown = target.dashCd;
+        p.dashActiveTime = target.dashAct ? 0.1 : 0;
+        p.buffs = target.buffs;
+
+        p.trail.push({ x: p.x, y: p.y, alpha: 0.5 });
+        if (p.trail.length > 8) p.trail.shift();
+        p.trail.forEach(t => t.alpha *= 0.85);
+    });
+}
+
+function handleRemoteEvent(ev) {
+    if (ev.kind === 'SOUND') {
+        if (ev.name === 'shoot') sound.playShoot(ev.pitch || 0);
+        else if (ev.name === 'ricochet') sound.playRicochet();
+        else if (ev.name === 'dash') sound.playDash();
+        else if (ev.name === 'hit') { sound.playHit(); triggerShake(0.14, 7); }
+        else if (ev.name === 'explosion') { sound.playExplosion(); triggerShake(0.45, 16); }
+        else if (ev.name === 'powerup') sound.playPowerup();
+    } else if (ev.kind === 'BANNER') {
+        showBanner(ev.title, ev.sub, ev.color, ev.showRematch);
+    } else if (ev.kind === 'HIDE_BANNER') {
+        hideBanner();
+    }
+}
+
+// ==========================================
+// 10. ГЕОМЕТРИЯ КОЛЛИЗИЙ И ВИЗУАЛЬНЫЕ ЭФФЕКТЫ
+// ==========================================
+function circleRectOverlap(cx, cy, cr, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return (dx * dx + dy * dy) < (cr * cr);
+}
+
+function resolveCircleRect(circle, rect) {
+    const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+    const dx = circle.x - closestX;
+    const dy = circle.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < circle.radius * circle.radius) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = circle.radius - dist;
+        circle.x += (dx / dist) * overlap;
+        circle.y += (dy / dist) * overlap;
+    }
+}
+
+function spawnBurst(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 60 + Math.random() * 280;
+        state.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 2 + Math.random() * 3.5,
+            color,
+            life: 0.35 + Math.random() * 0.35,
+            maxLife: 0.7
+        });
+    }
+}
+
+function updateParticles(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.94;
+        pt.vy *= 0.94;
+        pt.life -= dt;
+        if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+}
+
+function addFloatingText(x, y, text, color) {
+    state.floatingTexts.push({ x, y, text, color, life: 0.9 });
+}
+
+function updateFloatingTexts(dt) {
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 35 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+    }
+}
+
+function triggerShake(duration, intensity) {
+    state.shakeTime = duration;
+    state.shakeIntensity = intensity;
+}
+
+function updateScoreUI() {
+    p1ScoreEl.textContent = state.scores.p1;
+    p2ScoreEl.textContent = state.scores.p2;
+}
+
+function updateHudBars() {
+    const p1 = state.players.p1;
+    const p2 = state.players.p2;
+
+    p1HpBar.style.width = `${Math.max(0, (p1.hp / p1.maxHp) * 100)}%`;
+    p2HpBar.style.width = `${Math.max(0, (p2.hp / p2.maxHp) * 100)}%`;
+
+    const p1DashReady = 1 - Math.min(1, p1.dashCooldown / p1.dashMaxCooldown);
+    const p2DashReady = 1 - Math.min(1, p2.dashCooldown / p2.dashMaxCooldown);
+    p1DashBar.style.width = `${p1DashReady * 100}%`;
+    p2DashBar.style.width = `${p2DashReady * 100}%`;
+}
+
+// ==========================================
+// 11. ОТРИСОВКА НА CANVAS (60 FPS)
+// ==========================================
+function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resizeCanvas);
+
+function getArenaTransform() {
+    const screenW = window.innerWidth;
+    const screenH = window.innerHeight;
+    const scale = Math.min(screenW / ARENA_W, screenH / ARENA_H) * 0.94;
+    const offsetX = (screenW - ARENA_W * scale) / 2;
+    const offsetY = (screenH - ARENA_H * scale) / 2 + 16; // небольшой отступ под верхний HUD
+    return { scale, offsetX, offsetY };
+}
+
+function render() {
+    const screenW = window.innerWidth;
+    const screenH = window.innerHeight;
+
+    // Фон всего экрана
+    ctx.fillStyle = '#05070e';
+    ctx.fillRect(0, 0, screenW, screenH);
+
+    const { scale, offsetX, offsetY } = getArenaTransform();
+
+    ctx.save();
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    // Эффект тряски камеры
+    if (state.shakeTime > 0) {
+        const sx = (Math.random() - 0.5) * state.shakeIntensity * 2;
+        const sy = (Math.random() - 0.5) * state.shakeIntensity * 2;
+        ctx.translate(sx, sy);
+    }
+
+    // Пол арены + киберпанк-сетка
+    drawArenaFloor();
+
+    // Препятствия / Энерго-стены
+    drawWalls();
+
+    // Бонус в центре арены
+    if (state.powerup) {
+        drawPowerup(state.powerup);
+    }
+
+    // Игроки
+    drawPlayer(state.players.p1);
+    drawPlayer(state.players.p2);
+
+    // Снаряды
+    drawBullets();
+
+    // Частицы взрывов
+    drawParticles();
+
+    // Всплывающий текст урона/бонусов
+    drawFloatingTexts();
+
+    ctx.restore();
+}
+
+function drawArenaFloor() {
+    ctx.fillStyle = '#090d1a';
+    ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+
+    // Сетка
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+    ctx.lineWidth = 1;
+    const gridSize = 60;
+    for (let x = 0; x <= ARENA_W; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, ARENA_H);
+        ctx.stroke();
+    }
+    for (let y = 0; y <= ARENA_H; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(ARENA_W, y);
+        ctx.stroke();
+    }
+
+    // Центральный круг спавна бонусов
+    ctx.beginPath();
+    ctx.arc(ARENA_W / 2, ARENA_H / 2, 55, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Неоновый периметр арены
+    ctx.save();
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = '#3b82f6';
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, ARENA_W - 12, ARENA_H - 12);
+    ctx.restore();
+}
+
+function drawWalls() {
+    for (const w of state.walls) {
+        ctx.save();
+        if (w.destructible) {
+            const hpRatio = w.hp / w.maxHp;
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = '#38bdf8';
+            ctx.fillStyle = `rgba(14, 116, 144, ${0.25 + hpRatio * 0.35})`;
+            ctx.strokeStyle = '#38bdf8';
+        } else {
+            ctx.shadowBlur = 14;
+            ctx.shadowColor = '#a855f7';
+            ctx.fillStyle = 'rgba(88, 28, 135, 0.45)';
+            ctx.strokeStyle = '#c084fc';
+        }
+
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(w.x, w.y, w.w, w.h, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+    }
+}
+
+function drawPowerup(pw) {
+    ctx.save();
+    const bob = Math.sin(pw.pulse) * 4;
+    ctx.translate(pw.x, pw.y + bob);
+
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = pw.color;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = pw.color;
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, pw.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pw.icon, 0, 1);
+    ctx.restore();
+}
+
+function drawPlayer(p) {
+    if (!p || p.hp <= 0) return;
+
+    // След движения (шлейф)
+    p.trail.forEach((t, idx) => {
+        ctx.save();
+        ctx.globalAlpha = t.alpha * 0.4;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, p.radius * (idx / p.trail.length), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    });
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Лазерный прицел (тонкий луч)
+    if (state.phase === 'PLAYING') {
+        ctx.save();
+        ctx.rotate(p.angle);
+        const grad = ctx.createLinearGradient(p.radius, 0, 220, 0);
+        grad.addColorStop(0, p.color);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(p.radius + 6, 0);
+        ctx.lineTo(220, 0);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // Энерго-щит, если активен
+    if (p.shield > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius + 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // Эффект неуязвимости при рывке
+    if (p.dashActiveTime > 0) {
+        ctx.globalAlpha = 0.65;
+        ctx.shadowBlur = 28;
+        ctx.shadowColor = '#ffffff';
+    } else {
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = p.color;
+    }
+
+    // Корпус боевого дроида
+    ctx.rotate(p.angle);
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 3.5;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Пушка (дуло)
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.roundRect(8, -5, 18, 10, 3);
+    ctx.fill();
+
+    // Внутреннее ядро
+    ctx.fillStyle = p.dashActiveTime > 0 ? '#ffffff' : p.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawBullets() {
+    for (const b of state.bullets) {
+        ctx.save();
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = b.color;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+    }
+}
+
+function drawParticles() {
+    for (const pt of state.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+
+function drawFloatingTexts() {
+    for (const ft of state.floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ft.life * 1.5);
+        ctx.font = 'bold 15px Orbitron, sans-serif';
+        ctx.fillStyle = ft.color;
+        ctx.textAlign = 'center';
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = '#000000';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+    }
+}
+
+// ==========================================
+// 12. ГЛАВНЫЙ ИГРОВОЙ ЦИКЛ (60 FPS)
+// ==========================================
+let lastTime = 0;
+
+function gameLoop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    try {
+        updateLocalInput();
+        updateSimulation(dt);
+        render();
+    } catch (err) {
+        console.error('Ошибка в игровом цикле:', err);
+    }
+
+    requestAnimationFrame(gameLoop);
+}
+
+window.onload = function () {
+    resizeCanvas();
+    // Инициализируем базовые стены для красивого фонового превью за меню
+    state.walls = INITIAL_WALLS.map(w => ({ ...w }));
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
